@@ -28,7 +28,7 @@ export function Welcome() {
           <button className="welcome-card" onClick={() => setSettingsOpen(true)}>
             <KeyRound size={18} color={account ? "var(--green)" : "var(--yellow)"} />
             <span className="wc-title">{account ? account.user.display_name : "Connect Bitbucket"}</span>
-            <span className="wc-sub">{account ? "Signed in" : "Add an API token"}</span>
+            <span className="wc-sub">{account ? "Signed in" : "Sign in to your account"}</span>
           </button>
         </div>
         {recent.length > 0 && (

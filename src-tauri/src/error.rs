@@ -15,6 +15,9 @@ pub enum AppError {
     Auth(String),
     #[error("{0}")]
     Other(String),
+    /// The user cancelled (for example a sign-in waiting for the browser).
+    #[error("Cancelled")]
+    Cancelled,
 }
 
 impl AppError {
@@ -25,6 +28,7 @@ impl AppError {
             AppError::Bitbucket(_) => "bitbucket",
             AppError::Auth(_) => "auth",
             AppError::Other(_) => "other",
+            AppError::Cancelled => "cancelled",
         }
     }
 }

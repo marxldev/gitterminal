@@ -815,10 +815,15 @@ struct Progress {
     line: String,
 }
 
-fn auth_for(state: &BbState, use_token: bool) -> Auth {
-    Auth {
-        token: if use_token { state.token() } else { None },
+/// Credentials for HTTPS git against bitbucket.org when the UI asks for them
+/// (OAuth access token or API token, whichever the user signed in with).
+async fn auth_for(state: &BbState, use_token: bool) -> AppResult<Auth> {
+    if !use_token {
+        return Ok(Auth::default());
     }
+    Ok(Auth {
+        credential: state.git_credential().await?,
+    })
 }
 
 async fn network_op(
@@ -850,7 +855,7 @@ pub async fn git_fetch(
     op_id: String,
     use_token: bool,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let args = ["fetch", "--all", "--prune", "--progress"].map(String::from).to_vec();
     network_op(app, Some(repo), args, auth, op_id).await
 }
@@ -865,7 +870,7 @@ pub async fn git_pull(
     use_token: bool,
     mode: String,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let flag = match mode.as_str() {
         "rebase" => "--rebase",
         "merge" => "--no-rebase",
@@ -887,7 +892,7 @@ pub async fn git_push(
     set_upstream: bool,
     force: bool,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let mut args: Vec<String> = vec!["push".into(), "--progress".into()];
     if force {
         args.push("--force-with-lease".into());
@@ -910,7 +915,7 @@ pub async fn git_delete_remote_branch(
     remote: String,
     branch: String,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let args = vec![
         "push".into(),
         "--progress".into(),
@@ -945,7 +950,7 @@ pub async fn git_push_refs(
     refs: Vec<String>,
     set_upstream: bool,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let args = push_refs_args(&remote, &refs, set_upstream)?;
     network_op(app, Some(repo), args, auth, op_id).await
 }
@@ -960,7 +965,7 @@ pub async fn git_delete_remote_tag(
     remote: String,
     tag: String,
 ) -> AppResult<String> {
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let args = delete_remote_tag_args(&remote, &tag)?;
     network_op(app, Some(repo), args, auth, op_id).await
 }
@@ -1002,7 +1007,7 @@ pub async fn git_clone(
     if Path::new(&dest).exists() && std::fs::read_dir(&dest).map(|mut d| d.next().is_some()).unwrap_or(false) {
         return Err(AppError::Git(format!("{dest} already exists and is not empty")));
     }
-    let auth = auth_for(&state, use_token);
+    let auth = auth_for(&state, use_token).await?;
     let args = vec!["clone".into(), "--progress".into(), "--".into(), url, dest.clone()];
     network_op(app, None, args, auth, op_id).await?;
     blocking(move || open_repo(&dest)).await

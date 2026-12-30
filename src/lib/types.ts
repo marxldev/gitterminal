@@ -114,7 +114,10 @@ export interface BbUser {
 }
 
 export interface BbAccount {
-  email: string;
+  /** How the user signed in: "Connect to Bitbucket" (OAuth) or an API token. */
+  method: "oauth" | "api_token";
+  /** Only known for API token sign-ins. */
+  email: string | null;
   user: BbUser;
 }
 

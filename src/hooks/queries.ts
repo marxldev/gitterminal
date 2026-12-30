@@ -90,6 +90,14 @@ export function useBbAccount() {
   });
 }
 
+export function useBbOAuthAvailable() {
+  return useQuery({
+    queryKey: ["bb-oauth-available"],
+    queryFn: () => bb.oauthAvailable(),
+    staleTime: Infinity,
+  });
+}
+
 export function usePullRequests(ref: BbRepoRef | null, states: BbPrState[]) {
   const { data: account } = useBbAccount();
   return useQuery({

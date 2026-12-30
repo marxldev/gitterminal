@@ -1302,6 +1302,7 @@ dependencies = [
 name = "gitterminal"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "keyring",
  "reqwest",
  "serde",
@@ -1312,6 +1313,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "thiserror 2.0.27",
+ "tokio",
  "trash",
  "urlencoding",
 ]

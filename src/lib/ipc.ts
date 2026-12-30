@@ -138,6 +138,11 @@ type R = { workspace: string; repo: string };
 export const bb = {
   account: () => call<BbAccount | null>("bb_account"),
   signIn: (email: string, token: string) => call<BbAccount>("bb_sign_in", { email, token }),
+  /** Whether this build offers "Connect to Bitbucket" (has an OAuth consumer). */
+  oauthAvailable: () => call<boolean>("bb_oauth_available"),
+  /** Opens bitbucket.org in the browser and resolves once the user approved. */
+  oauthSignIn: () => call<BbAccount>("bb_oauth_sign_in"),
+  oauthCancel: () => call<void>("bb_oauth_cancel"),
   signOut: () => call<void>("bb_sign_out"),
   workspaces: () => call<Array<{ workspace?: BbWorkspace } & Partial<BbWorkspace>>>("bb_workspaces"),
   repositories: (workspace: string, query: string | null, page: number) =>

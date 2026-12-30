@@ -55,6 +55,9 @@ pub fn run() {
             // bitbucket cloud
             bitbucket::bb_account,
             bitbucket::bb_sign_in,
+            bitbucket::bb_oauth_available,
+            bitbucket::bb_oauth_sign_in,
+            bitbucket::bb_oauth_cancel,
             bitbucket::bb_sign_out,
             bitbucket::bb_workspaces,
             bitbucket::bb_repositories,

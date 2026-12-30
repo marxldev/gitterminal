@@ -57,7 +57,7 @@ export function PullRequestsView() {
   if (!account)
     return (
       <Empty icon={<KeyRound size={28} />} title="Connect Bitbucket">
-        Add your Atlassian API token to see pull requests.
+        Sign in to Bitbucket to see pull requests.
         <div style={{ marginTop: 12 }}>
           <button className="btn btn-primary" onClick={() => setSettingsOpen(true)}>
             Open settings

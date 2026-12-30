@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { LogOut } from "lucide-react";
-import { bb, errorMessage } from "../lib/ipc";
+import { AppError, bb, errorMessage } from "../lib/ipc";
+import type { BbAccount } from "../lib/types";
 import { useApp } from "../store";
-import { useBbAccount } from "../hooks/queries";
+import { useBbAccount, useBbOAuthAvailable } from "../hooks/queries";
 import { Modal, Spinner, toast } from "./ui";
 import { ExternalLink, UserAvatar } from "./common";
 
@@ -51,27 +52,16 @@ export function SettingsModal() {
 
 function BitbucketSettings() {
   const { data: account, isLoading, error } = useBbAccount();
+  const { data: oauthAvailable, isLoading: oauthLoading } = useBbOAuthAvailable();
+  const [useToken, setUseToken] = useState(false);
   const qc = useQueryClient();
-  const [email, setEmail] = useState(account?.email ?? "");
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
 
-  const signIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const acc = await bb.signIn(email, token);
-      qc.setQueryData(["bb", "account"], acc);
-      qc.invalidateQueries({ queryKey: ["bb"] });
-      setToken("");
-      toast.success(`Signed in as ${acc.user.display_name}`);
-    } catch (err) {
-      toast.error("Sign-in failed", errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+  const onSignedIn = (acc: BbAccount) => {
+    qc.setQueryData(["bb", "account"], acc);
+    qc.invalidateQueries({ queryKey: ["bb"] });
+    toast.success(`Signed in as ${acc.user.display_name}`);
   };
 
   const signOut = async () => {
@@ -84,56 +74,34 @@ function BitbucketSettings() {
   return (
     <>
       <h3>Bitbucket Cloud</h3>
-      {isLoading ? (
+      {isLoading || oauthLoading ? (
         <Spinner />
       ) : account ? (
         <div className="account-card">
           <UserAvatar user={account.user} size={36} />
           <div className="grow">
             <div style={{ fontWeight: 600 }}>{account.user.display_name}</div>
-            <div className="dim">{account.email}</div>
+            <div className="dim">
+              {account.method === "oauth" ? "Connected with Bitbucket (OAuth)" : `${account.email} · API token`}
+            </div>
           </div>
           <button className="btn" onClick={signOut}>
             <LogOut size={13} /> Sign out
           </button>
         </div>
       ) : (
-        <form onSubmit={signIn}>
+        <>
           {error && (
             <div className="callout" style={{ background: "var(--red-soft)" }}>
               {errorMessage(error)}
             </div>
           )}
-          <div className="callout">
-            Create a scoped API token at{" "}
-            <ExternalLink href="https://id.atlassian.com/manage-profile/security/api-tokens">
-              id.atlassian.com → Security → API tokens
-            </ExternalLink>{" "}
-            (choose <b>Create API token with scopes</b>, app <b>Bitbucket</b>) with these scopes:
-            <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {SCOPES.map((s) => (
-                <code key={s} className="badge" style={{ fontWeight: 500 }}>
-                  {s}
-                </code>
-              ))}
-            </div>
-            <div style={{ marginTop: 6 }} className="dim">
-              The token is stored in your macOS Keychain and never leaves this machine except to call
-              api.bitbucket.org.
-            </div>
-          </div>
-          <div className="field">
-            <label>Atlassian account email</label>
-            <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
-          </div>
-          <div className="field">
-            <label>API token</label>
-            <input className="input mono" type="password" required value={token} onChange={(e) => setToken(e.target.value)} placeholder="ATATT3x…" />
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={busy || !email || !token}>
-            {busy && <Spinner size={11} />} Connect
-          </button>
-        </form>
+          {oauthAvailable && !useToken ? (
+            <OAuthConnect onSignedIn={onSignedIn} onUseToken={() => setUseToken(true)} />
+          ) : (
+            <TokenForm onSignedIn={onSignedIn} onUseOAuth={oauthAvailable ? () => setUseToken(false) : undefined} />
+          )}
+        </>
       )}
       <div style={{ height: 18 }} />
       <label className="check">
@@ -142,7 +110,7 @@ function BitbucketSettings() {
           checked={settings.useTokenForHttps}
           onChange={(e) => update({ useTokenForHttps: e.target.checked })}
         />
-        Use the API token for HTTPS fetch / pull / push to bitbucket.org
+        Use my Bitbucket sign-in for HTTPS fetch / pull / push to bitbucket.org
       </label>
       <div className="field hint" style={{ marginLeft: 22, marginTop: 4 }}>
         SSH remotes always use your SSH keys. Turn this off to use your own git credential helper instead.
@@ -156,6 +124,120 @@ function BitbucketSettings() {
         Desktop notification when a pipeline finishes
       </label>
     </>
+  );
+}
+
+/** "Connect to Bitbucket": OAuth in the system browser, back through a loopback callback. */
+function OAuthConnect({ onSignedIn, onUseToken }: { onSignedIn: (acc: BbAccount) => void; onUseToken: () => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const attempt = useRef(0);
+
+  const connect = async () => {
+    const id = ++attempt.current;
+    setWaiting(true);
+    try {
+      // Still delivered if Settings was closed meanwhile: the account lives in the query cache.
+      onSignedIn(await bb.oauthSignIn());
+    } catch (err) {
+      // Cancel, or a newer attempt, ended this one: nothing to report.
+      if (!(err instanceof AppError && err.kind === "cancelled")) toast.error("Sign-in failed", errorMessage(err));
+    } finally {
+      if (id === attempt.current) setWaiting(false);
+    }
+  };
+
+  const cancel = () => {
+    attempt.current++;
+    setWaiting(false);
+    void bb.oauthCancel();
+  };
+
+  return (
+    <>
+      <div className="callout">
+        Sign in on bitbucket.org in your browser and approve Gitterminal. The app never sees your password; it gets a
+        token that renews itself and is stored in your system keychain.
+      </div>
+      {waiting ? (
+        <div className="row" style={{ gap: 10 }}>
+          <Spinner size={11} />
+          <span className="grow">Waiting for you to approve Gitterminal in your browser…</span>
+          <button className="btn" onClick={cancel}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button className="btn btn-primary" onClick={connect}>
+          Connect to Bitbucket
+        </button>
+      )}
+      <div style={{ marginTop: 12 }}>
+        <button className="link-btn" onClick={onUseToken}>
+          Use an API token instead
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Fallback sign-in: Atlassian account email + scoped API token. */
+function TokenForm({ onSignedIn, onUseOAuth }: { onSignedIn: (acc: BbAccount) => void; onUseOAuth?: () => void }) {
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const signIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const acc = await bb.signIn(email, token);
+      setToken("");
+      onSignedIn(acc);
+    } catch (err) {
+      toast.error("Sign-in failed", errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={signIn}>
+      <div className="callout">
+        Create a scoped API token at{" "}
+        <ExternalLink href="https://id.atlassian.com/manage-profile/security/api-tokens">
+          id.atlassian.com → Security → API tokens
+        </ExternalLink>{" "}
+        (choose <b>Create API token with scopes</b>, app <b>Bitbucket</b>) with these scopes:
+        <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {SCOPES.map((s) => (
+            <code key={s} className="badge" style={{ fontWeight: 500 }}>
+              {s}
+            </code>
+          ))}
+        </div>
+        <div style={{ marginTop: 6 }} className="dim">
+          The token is stored in your system keychain and never leaves this machine except to call Bitbucket.
+        </div>
+      </div>
+      <div className="field">
+        <label>Atlassian account email</label>
+        <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+      </div>
+      <div className="field">
+        <label>API token</label>
+        <input className="input mono" type="password" required value={token} onChange={(e) => setToken(e.target.value)} placeholder="ATATT3x…" />
+      </div>
+      <div className="row" style={{ gap: 14 }}>
+        <button className="btn btn-primary" type="submit" disabled={busy || !email || !token}>
+          {busy && <Spinner size={11} />} Sign in with token
+        </button>
+        {onUseOAuth && (
+          <button type="button" className="link-btn" onClick={onUseOAuth}>
+            Connect to Bitbucket instead
+          </button>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -177,7 +259,7 @@ function GitSettings() {
         <label>Default clone protocol</label>
         <select className="select" value={settings.cloneProtocol} onChange={(e) => update({ cloneProtocol: e.target.value as "ssh" | "https" })}>
           <option value="ssh">SSH (uses your SSH keys)</option>
-          <option value="https">HTTPS (uses the API token)</option>
+          <option value="https">HTTPS (uses your Bitbucket sign-in)</option>
         </select>
       </div>
       <div className="field">

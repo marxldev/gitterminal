@@ -4,7 +4,7 @@
   <p><strong>A fast, dense desktop Git client for teams on Bitbucket Cloud.</strong></p>
 </div>
 
-Commit graph, line-by-line staging, git-flow, pull requests and Pipelines in one window. Gitterminal runs your own `git`, keeps your Bitbucket token in the system keychain, and ships as a small native app built with [Tauri](https://tauri.app) and Rust.
+Commit graph, line-by-line staging, git-flow, pull requests and Pipelines in one window. Gitterminal runs your own `git`, keeps your Bitbucket sign-in in the system keychain, and ships as a small native app built with [Tauri](https://tauri.app) and Rust.
 
 ![Gitterminal: commit graph with branches, tags, a stash and uncommitted changes](docs/screenshots/graph.png)
 
@@ -83,7 +83,47 @@ open -a Gitterminal --args /path/to/repo
 
 ## Connecting Bitbucket Cloud
 
-Gitterminal signs in with your Atlassian account email and an **API token with scopes**. Bitbucket retired app passwords in 2026.
+Open **Settings → Bitbucket** (`⌘,`). There are two ways to sign in:
+
+- **Connect to Bitbucket** (OAuth, recommended): you approve Gitterminal on bitbucket.org in your browser. The app never sees your password, and its access token renews itself. This needs a build that has an OAuth consumer compiled in (see below). Builds without one don't show the button.
+- **API token** (fallback): your Atlassian account email and a scoped API token. Use this with any build, or if your workspace has no OAuth consumer.
+
+Signing in with one method replaces the other. **Sign out** removes the stored tokens from the keychain.
+
+Repositories are matched to Bitbucket by their remote URL (`bitbucket.org`, `ssh.bitbucket.org` and `altssh.bitbucket.org` are all recognized). SSH remotes keep using your SSH keys. HTTPS remotes use your Bitbucket sign-in (on by default; turn it off in Settings to use your own git credential helper).
+
+### Connect to Bitbucket (OAuth)
+
+**1. Create an OAuth consumer.** A workspace admin does this once per workspace:
+
+1. In Bitbucket, open **Workspace settings → Apps and features → OAuth consumers** and choose **Add consumer**.
+2. Set the **Callback URL** to exactly `http://127.0.0.1:47613/callback`. Use `127.0.0.1`, not `localhost`.
+3. Grant these permissions:
+   - Account: **Read**
+   - Workspace membership: **Read**
+   - Projects: **Read**
+   - Repositories: **Write**
+   - Pull requests: **Write**
+   - Pipelines: **Write**
+4. Save, then open the consumer to see its **Key** and **Secret**.
+
+**2. Build Gitterminal with the consumer.** The key and secret are read when the app is compiled and are never stored in this repository:
+
+```bash
+export GITTERMINAL_BB_OAUTH_KEY="<consumer key>"
+export GITTERMINAL_BB_OAUTH_SECRET="<consumer secret>"
+pnpm tauri build          # or: pnpm tauri dev
+```
+
+Never commit the key or secret. Keep them in your shell, a password manager, or CI secrets. Files ending in `.local` are git-ignored, so `source oauth.env.local` also works. Changing either variable triggers a rebuild, and building without them produces a build without the button.
+
+If port 47613 is taken on your machines, set `GITTERMINAL_BB_OAUTH_PORT` at build time and use the same port in the callback URL.
+
+**How it works.** Gitterminal listens on `127.0.0.1` only while a sign-in is waiting (up to five minutes). It opens bitbucket.org's authorize page in your browser and accepts the redirect only with the random `state` it sent. It exchanges the code for an access token, which is valid for two hours, and a refresh token, and stores both in the system keychain. The access token is refreshed automatically shortly before it expires, or after Bitbucket answers 401. Git over HTTPS uses it with the username `x-token-auth`.
+
+> Bitbucket Cloud doesn't support PKCE, so the consumer secret is compiled into the app and anyone who has the binary can extract it. It doesn't grant access on its own, because every user still has to sign in and approve. Even so, share builds only with people in your workspace, and regenerate the secret in the consumer settings if a build leaks.
+
+### API token (fallback)
 
 1. Open [Atlassian account → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and choose **Create API token with scopes**.
 2. Pick the app **Bitbucket** and grant:
@@ -91,9 +131,9 @@ Gitterminal signs in with your Atlassian account email and an **API token with s
    - `read:repository:bitbucket`, `write:repository:bitbucket`
    - `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`
    - `read:pipeline:bitbucket`, `write:pipeline:bitbucket`
-3. In Gitterminal, open **Settings → Bitbucket** (`⌘,`) and enter your email and the token.
+3. In **Settings → Bitbucket**, choose **Use an API token instead** (if the build offers OAuth) and enter your email and the token.
 
-Repositories are matched to Bitbucket by their remote URL (`bitbucket.org`, `ssh.bitbucket.org` and `altssh.bitbucket.org` are all recognized). SSH remotes keep using your SSH keys. HTTPS remotes can use the token, which is on by default.
+Bitbucket retired app passwords in 2026, so these scoped API tokens are what replaced them.
 
 ## Keyboard shortcuts
 
@@ -114,7 +154,8 @@ On Windows and Linux, use `Ctrl` instead of `⌘`.
 
 ## Security and privacy
 
-- **The token stays in the OS keychain.** It's sent only to `api.bitbucket.org` and, for HTTPS remotes, to `bitbucket.org`. The web UI never sees it. For git it's passed through an inline credential helper scoped to `https://bitbucket.org`, without touching your git config.
+- **Tokens stay in the OS keychain.** OAuth and API tokens are sent only to Bitbucket (`api.bitbucket.org`, and `bitbucket.org` for HTTPS remotes and the OAuth token endpoint). The web UI never sees them. For git they're passed through an inline credential helper scoped to `https://bitbucket.org`, without touching your git config.
+- **The OAuth callback listens on `127.0.0.1` only,** and only while a sign-in is waiting. It accepts nothing but the redirect carrying the `state` it generated.
 - **Only typed commands reach git.** The backend exposes one command per operation and no "run any git command" escape hatch, so nothing rendered in the UI can turn into arbitrary git calls. Names that git would read as options are rejected.
 - **Bitbucket content is sanitized** (DOMPurify), and the app runs under a strict Content Security Policy.
 - **No account, no telemetry, no analytics.** Gitterminal talks only to Bitbucket, plus the image hosts Bitbucket uses for user avatars (Atlassian's CDN, Gravatar).
@@ -134,7 +175,8 @@ src-tauri/src/
   git/runner.rs       spawns the system git (no prompts, no optional locks), streams progress
   git/mod.rs          porcelain parsers: log, status v2, refs, numstat
   git/commands.rs     typed Tauri commands, one per operation, including git-flow
-  bitbucket/mod.rs    Bitbucket Cloud REST 2.0 client
+  bitbucket/mod.rs    Bitbucket Cloud REST 2.0 client, credentials and token refresh
+  bitbucket/oauth.rs  OAuth sign-in: loopback callback, code exchange, refresh
   shell_env.rs        loads the login shell PATH for apps started from Finder
 src/
   lib/                IPC wrappers, graph layout, diff parsing and partial patches, git-flow logic

@@ -20,7 +20,7 @@ export interface PrPrefill {
 
 export interface Settings {
   theme: "dark" | "light";
-  /** Authenticate HTTPS git operations on bitbucket.org with the stored API token. */
+  /** Authenticate HTTPS git operations on bitbucket.org with the stored sign-in (OAuth or API token). */
   useTokenForHttps: boolean;
   pullMode: "ff-only" | "merge" | "rebase";
   diffMode: "unified" | "split";
