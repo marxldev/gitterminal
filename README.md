@@ -186,7 +186,7 @@ src/
 
 Line and hunk staging builds a partial patch in the frontend (`src/lib/diff.ts`), and the backend applies it with `git apply --recount`.
 
-**Releasing:** bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a matching tag (`v0.2.0`). The [release workflow](.github/workflows/release.yml) builds a universal `.dmg` and attaches it to a draft GitHub Release for you to review and publish. Code signing and notarization turn on once the Apple secrets listed in that workflow are set.
+**Releasing:** bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a matching tag (`v0.2.0`). The [release workflow](.github/workflows/release.yml) builds a universal `.dmg` and attaches it to a draft GitHub Release for you to review and publish. Code signing and notarization turn on once the Apple secrets listed in that workflow are set. To build an existing tag again, run the workflow by hand: `gh workflow run release.yml -f tag=v0.2.0`.
 
 ## Contributing
 
