@@ -49,16 +49,23 @@ Most Git clients treat Bitbucket as an afterthought, or as one of a dozen integr
 
 ## Getting started
 
-There are no prebuilt downloads yet, so you build Gitterminal from source.
-
 **Requirements**
 - macOS (Windows and Linux untested)
 - Git 2.25 or newer on your `PATH`. The app reads your login shell's `PATH`, so Homebrew's git is found.
-- [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22+ and [pnpm](https://pnpm.io)
 
-**Build and run**
+**Download**
 
-Clone this repository, then:
+Download `Gitterminal_<version>_universal.dmg` from the [latest release](../../releases/latest). It runs on Apple Silicon and Intel Macs. Open the `.dmg` and drag Gitterminal to `Applications`.
+
+The builds are not signed with an Apple Developer ID yet, so macOS blocks the first launch. Right-click the app and choose **Open**. On macOS 15 and later, open it once, then click **Open Anyway** in **System Settings → Privacy & Security**. Or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Gitterminal.app
+```
+
+**Or build from source**
+
+You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22+ and [pnpm](https://pnpm.io). Clone this repository, then:
 
 ```bash
 pnpm install
@@ -66,11 +73,7 @@ pnpm tauri dev            # run with hot reload
 pnpm tauri build          # release build: src-tauri/target/release/bundle/
 ```
 
-Copy `Gitterminal.app` to `/Applications`. If you share an unsigned build with colleagues, macOS blocks it on first launch: right-click the app and choose **Open**, or run:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Gitterminal.app
-```
+Copy `Gitterminal.app` to `/Applications`. If you share your own build with colleagues, the first-launch note above applies to it too.
 
 You can also open a repository from the command line (when the app isn't already running):
 
@@ -140,6 +143,8 @@ src/
 ```
 
 Line and hunk staging builds a partial patch in the frontend (`src/lib/diff.ts`), and the backend applies it with `git apply --recount`.
+
+**Releasing:** bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a matching tag (`v0.2.0`). The [release workflow](.github/workflows/release.yml) builds a universal `.dmg` and attaches it to a draft GitHub Release for you to review and publish. Code signing and notarization turn on once the Apple secrets listed in that workflow are set.
 
 ## Contributing
 
